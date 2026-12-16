@@ -1,12 +1,11 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>GTA Kurdish Translator</title>
 
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@7/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 
 <style>
 * { box-sizing: border-box; }
@@ -14,107 +13,114 @@
 body {
     margin: 0;
     background: #080d13;
-    color: white;
+    color: #fff;
     font-family: Arial, sans-serif;
-    text-align: center;
+    min-height: 100vh;
 }
 
 .container {
-    padding: 18px;
-    max-width: 650px;
-    margin: auto;
+    width: 100%;
+    max-width: 700px;
+    margin: 0 auto;
+    padding: 16px;
+    text-align: center;
 }
 
-h1 {
-    color: #38e69a;
-    font-size: 25px;
-}
+h1 { font-size: 22px; color: #38e69a; margin: 6px 0 10px; }
 
-#status {
-    color: #aaa;
-    margin: 15px;
-}
+.status { color: #aaa; margin: 8px 0 12px; font-size: 14px; min-height: 20px; }
 
-.camera {
+/* ---------- Camera ---------- */
+.camera-wrap {
     position: relative;
     width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #000;
+    border-radius: 14px;
     overflow: hidden;
-    border-radius: 15px;
-    background: black;
+    border: 2px solid #1f2d3a;
 }
+#video { width: 100%; height: 100%; object-fit: cover; display: block; }
 
-video {
-    width: 100%;
-    display: block;
-}
-
-.guide {
+.scan-box {
     position: absolute;
-    left: 5%;
-    width: 90%;
-    bottom: 5%;
-    height: 22%;
+    left: 0; right: 0;
     border: 2px dashed #38e69a;
-    background: rgba(56,230,154,0.08);
+    background: rgba(56, 230, 154, 0.08);
     pointer-events: none;
+    transition: top .2s, height .2s;
+}
+.scan-label {
+    position: absolute; top: 2px; left: 6px;
+    font-size: 11px; color: #38e69a;
 }
 
-.guide span {
-    position: absolute;
-    bottom: 100%;
-    left: 0;
-    background: #38e69a;
-    color: #07130e;
-    font-size: 11px;
-    padding: 4px;
+#canvas { display: none; }
+#debug {
+    display: none;
+    width: 100%;
+    margin-top: 10px;
+    border-radius: 8px;
+    border: 1px solid #333;
+    background: #fff;
 }
 
-.translation {
-    background: #17232e;
-    border-radius: 18px;
-    min-height: 190px;
-    margin-top: 20px;
-    padding: 25px 15px;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    direction: rtl;
-    font-family: Arial, sans-serif;
-    font-size: 30px;
-    font-weight: bold;
-    line-height: 1.8;
+/* ---------- Output ---------- */
+.english {
+    margin-top: 12px;
+    padding: 8px 12px;
+    background: #101922;
+    border-radius: 10px;
+    color: #8aa;
+    font-size: 14px;
+    min-height: 34px;
+    direction: ltr;
     overflow-wrap: anywhere;
 }
 
-.label {
-    color: #38e69a;
+.translation {
+    min-height: 130px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 30px;
     font-weight: bold;
-    margin-top: 22px;
+    line-height: 1.8;
+    direction: rtl;
+    padding: 16px;
+    background: #17232e;
+    border-radius: 18px;
+    margin: 12px 0;
+    overflow-wrap: anywhere;
 }
 
+/* ---------- Controls ---------- */
 button {
     width: 100%;
-    padding: 16px;
+    padding: 15px;
     border: none;
     border-radius: 12px;
-    margin-top: 12px;
-    font-size: 18px;
-    font-weight: bold;
-    color: white;
     background: #19b875;
+    color: #fff;
+    font-size: 17px;
+    font-weight: bold;
+    margin-top: 10px;
 }
+button:disabled { opacity: .5; }
+.stop { background: #c0392b; }
 
-.stop {
-    background: #c0392b;
+.row { display: flex; gap: 10px; margin-top: 10px; }
+.row > * { flex: 1; }
+
+label { display: block; font-size: 13px; color: #aaa; text-align: left; margin-top: 12px; }
+select, input[type=range] { width: 100%; margin-top: 4px; }
+select {
+    padding: 10px; border-radius: 8px;
+    background: #17232e; color: #fff; border: 1px solid #2a3a48;
 }
+.check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: #aaa; }
 
-canvas { display: none; }
-
-.note {
-    color: #888;
-    font-size: 12px;
-    margin: 15px;
-}
+.small { color: #777; font-size: 12px; margin-top: 20px; line-height: 1.6; }
 </style>
 </head>
 
@@ -122,31 +128,45 @@ canvas { display: none; }
 <div class="container">
 
 <h1>GTA VI KURDISH TRANSLATOR</h1>
+<div class="status" id="status">Ready to start</div>
 
-<div id="status">Camera is OFF</div>
-
-<div class="camera">
+<div class="camera-wrap">
     <video id="video" autoplay playsinline muted></video>
-    <div class="guide">
-        <span>KEEP TV SUBTITLES INSIDE THIS AREA</span>
-    </div>
+    <div class="scan-box" id="scanBox"><span class="scan-label">Subtitle area</span></div>
 </div>
-
-<div class="label">KURDISH SORANI</div>
-
-<div class="translation" id="result">
-    چاوەڕێی دەنگ و ژێرنووسەکان بە
-</div>
-
-<button id="start">START CAMERA</button>
-<button id="stop" class="stop">STOP CAMERA</button>
 
 <canvas id="canvas"></canvas>
+<canvas id="debug"></canvas>
 
-<div class="note">
-English → Kurdish Sorani<br>
-Automatic subtitle recognition<br>
-Camera images are processed in your browser, not saved.
+<div class="english" id="english">English text will appear here</div>
+<div class="translation" id="result">ئەمە شوێنی وەرگێڕانی کوردییە</div>
+
+<div class="row">
+    <button id="start">START CAMERA</button>
+    <button id="stop" class="stop" disabled>STOP</button>
+</div>
+
+<label>Subtitle position on screen
+    <select id="area">
+        <option value="bottom" selected>Bottom (normal GTA subtitles)</option>
+        <option value="lowerhalf">Lower half</option>
+        <option value="middle">Middle</option>
+        <option value="full">Whole screen</option>
+    </select>
+</label>
+
+<label>Text brightness filter: <span id="thVal">190</span>
+    <input type="range" id="threshold" min="100" max="250" value="190">
+</label>
+
+<label class="check">
+    <input type="checkbox" id="showDebug"> Show what the app reads (for testing)
+</label>
+
+<div class="small">
+    English → Kurdish Sorani<br>
+    Point the camera at the TV so the subtitles are inside the green box.<br>
+    Needs internet and HTTPS (or localhost) for the camera.
 </div>
 
 </div>
@@ -154,181 +174,315 @@ Camera images are processed in your browser, not saved.
 <script>
 const video = document.getElementById("video");
 const canvas = document.getElementById("canvas");
-const ctx = canvas.getContext("2d");
+const ctx = canvas.getContext("2d", { willReadFrequently: true });
+const debugCanvas = document.getElementById("debug");
+const dctx = debugCanvas.getContext("2d");
 const result = document.getElementById("result");
+const englishBox = document.getElementById("english");
 const statusText = document.getElementById("status");
+const startBtn = document.getElementById("start");
+const stopBtn = document.getElementById("stop");
+const areaSel = document.getElementById("area");
+const scanBox = document.getElementById("scanBox");
+const thSlider = document.getElementById("threshold");
+const thVal = document.getElementById("thVal");
+const showDebug = document.getElementById("showDebug");
 
 let stream = null;
 let worker = null;
 let running = false;
-let busy = false;
+let wakeLock = null;
 let lastText = "";
-let candidate = "";
-let candidateCount = 0;
-let timer = null;
+const cache = new Map();
+
+/* ---------- Scan area ---------- */
+const AREAS = {
+    bottom:    { y: 0.68, h: 0.30 },
+    lowerhalf: { y: 0.50, h: 0.50 },
+    middle:    { y: 0.30, h: 0.40 },
+    full:      { y: 0.00, h: 1.00 }
+};
+
+function applyArea() {
+    const a = AREAS[areaSel.value];
+    scanBox.style.top = (a.y * 100) + "%";
+    scanBox.style.height = (a.h * 100) + "%";
+}
+areaSel.addEventListener("change", () => { applyArea(); lastText = ""; });
+thSlider.addEventListener("input", () => thVal.textContent = thSlider.value);
+showDebug.addEventListener("change", () => {
+    debugCanvas.style.display = showDebug.checked ? "block" : "none";
+});
+applyArea();
+
+/* ---------- Helpers ---------- */
+function cleanText(text) {
+    return text
+        .replace(/[\r\n]+/g, " ")
+        .replace(/[|¦]/g, "I")
+        .replace(/[^A-Za-z0-9 .,'!?"’\-:;]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function looksLikeSubtitle(text, confidence) {
+    if (text.length < 4) return false;
+    const letters = (text.match(/[A-Za-z]/g) || []).length;
+    if (letters / text.length < 0.6) return false;
+    const words = text.split(" ").filter(w => w.length > 1);
+    if (words.length < 2) return false;
+    if (confidence < 45) return false;
+    return true;
+}
+
+// 0..1 similarity, used to avoid re-translating almost identical text
+function similarity(a, b) {
+    a = a.toLowerCase(); b = b.toLowerCase();
+    if (a === b) return 1;
+    const m = a.length, n = b.length;
+    if (!m || !n) return 0;
+    let prev = Array.from({ length: n + 1 }, (_, i) => i);
+    for (let i = 1; i <= m; i++) {
+        const cur = [i];
+        for (let j = 1; j <= n; j++) {
+            cur[j] = Math.min(
+                prev[j] + 1,
+                cur[j - 1] + 1,
+                prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+            );
+        }
+        prev = cur;
+    }
+    return 1 - prev[n] / Math.max(m, n);
+}
+
+/* ---------- Image preparation ---------- */
+// GTA subtitles are bright white text with a dark outline.
+// Keep only bright pixels -> black text on white background. OCR loves this.
+function prepareFrame() {
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (!vw || !vh) return false;
+
+    const a = AREAS[areaSel.value];
+    const sx = 0;
+    const sy = Math.round(vh * a.y);
+    const sw = vw;
+    const sh = Math.round(vh * a.h);
+
+    const targetW = 1400;
+    canvas.width = targetW;
+    canvas.height = Math.max(60, Math.round(targetW * sh / sw));
+
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = img.data;
+    const th = parseInt(thSlider.value, 10);
+
+    for (let i = 0; i < d.length; i += 4) {
+        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        // also require low colour spread so coloured scenery is ignored
+        const spread = Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]);
+        const v = (lum >= th && spread < 70) ? 0 : 255;
+        d[i] = d[i + 1] = d[i + 2] = v;
+        d[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+
+    if (showDebug.checked) {
+        debugCanvas.width = canvas.width;
+        debugCanvas.height = canvas.height;
+        dctx.drawImage(canvas, 0, 0);
+    }
+    return true;
+}
+
+/* ---------- Translation ---------- */
+async function fetchWithTimeout(url, ms = 8000) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), ms);
+    try {
+        return await fetch(url, { signal: ctl.signal });
+    } finally {
+        clearTimeout(t);
+    }
+}
+
+async function translateGoogle(text) {
+    const url =
+        "https://translate.googleapis.com/translate_a/single" +
+        "?client=gtx&sl=en&tl=ckb&dt=t&q=" + encodeURIComponent(text);
+    const r = await fetchWithTimeout(url);
+    if (!r.ok) throw new Error("Google " + r.status);
+    const data = await r.json();
+    return data[0].map(item => item[0] || "").join("");
+}
+
+async function translateMyMemory(text) {
+    const url =
+        "https://api.mymemory.translated.net/get?q=" +
+        encodeURIComponent(text) + "&langpair=en|ckb";
+    const r = await fetchWithTimeout(url);
+    if (!r.ok) throw new Error("MyMemory " + r.status);
+    const data = await r.json();
+    const t = data && data.responseData && data.responseData.translatedText;
+    if (!t) throw new Error("MyMemory empty");
+    return t;
+}
+
+async function translateText(text) {
+    if (cache.has(text)) return cache.get(text);
+    let out;
+    try {
+        out = await translateGoogle(text);
+    } catch (e) {
+        out = await translateMyMemory(text);
+    }
+    cache.set(text, out);
+    if (cache.size > 200) cache.delete(cache.keys().next().value);
+    return out;
+}
+
+/* ---------- Camera ---------- */
+async function requestWakeLock() {
+    try {
+        if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen");
+    } catch (e) { /* not important */ }
+}
 
 async function startCamera() {
+    startBtn.disabled = true;
     try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            throw new Error("Camera needs HTTPS or localhost");
+        }
+
         statusText.textContent = "Opening rear camera...";
 
-        stream = await navigator.mediaDevices.getUserMedia({
-            audio: false,
-            video: {
-                facingMode: "environment",
-                width: { ideal: 1280 },
-                height: { ideal: 720 }
-            }
-        });
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({
+                audio: false,
+                video: {
+                    facingMode: { ideal: "environment" },
+                    width: { ideal: 1920 },
+                    height: { ideal: 1080 }
+                }
+            });
+        } catch (e) {
+            // fallback: any camera
+            stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+        }
 
         video.srcObject = stream;
         await video.play();
 
-        statusText.textContent = "Loading English recognition...";
+        // try continuous autofocus if the phone supports it
+        try {
+            const track = stream.getVideoTracks()[0];
+            const caps = track.getCapabilities ? track.getCapabilities() : {};
+            if (caps.focusMode && caps.focusMode.includes("continuous")) {
+                await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+            }
+        } catch (e) { /* ignore */ }
 
-        worker = await Tesseract.createWorker("eng");
+        statusText.textContent = "Loading English recognition (first time takes a few seconds)...";
+
+        worker = await Tesseract.createWorker("eng", 1, {
+            logger: m => {
+                if (m.status === "loading language traineddata") {
+                    statusText.textContent =
+                        "Downloading language data " + Math.round((m.progress || 0) * 100) + "%";
+                }
+            }
+        });
 
         await worker.setParameters({
-            tessedit_pageseg_mode: "6"
+            tessedit_pageseg_mode: "6", // one block of text
+            preserve_interword_spaces: "1",
+            tessedit_char_whitelist:
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,'!?\"-:;"
         });
 
         running = true;
-        statusText.textContent = "Camera ON - Looking for subtitles";
+        stopBtn.disabled = false;
+        requestWakeLock();
+        statusText.textContent = "Camera ON - looking for subtitles";
 
         recognizeLoop();
 
     } catch (error) {
         statusText.textContent = "Error: " + error.message;
-        await stopCamera();
+        await stopCamera(true);
     }
-}
-
-async function translate(text) {
-    const url =
-        "https://translate.googleapis.com/translate_a/single" +
-        "?client=gtx&sl=en&tl=ckb&dt=t&q=" +
-        encodeURIComponent(text);
-
-    const response = await fetch(url);
-
-    if (!response.ok) {
-        throw new Error("Translation unavailable");
-    }
-
-    const data = await response.json();
-
-    return data[0].map(x => x[0] || "").join("");
-}
-
-function validEnglish(text, confidence) {
-    const letters = (text.match(/[a-z]/gi) || []).length;
-    const words = text.trim().split(/\s+/);
-
-    return (
-        confidence >= 55 &&
-        letters >= 4 &&
-        words.length <= 16 &&
-        text.length <= 110
-    );
 }
 
 async function recognizeLoop() {
-    if (!running || busy) return;
+    while (running) {
+        try {
+            if (video.readyState >= 2 && prepareFrame()) {
+                const { data } = await worker.recognize(canvas);
+                const text = cleanText(data.text || "");
 
-    busy = true;
+                if (running && looksLikeSubtitle(text, data.confidence || 0)) {
+                    if (similarity(text, lastText) < 0.8) {
+                        lastText = text;
+                        englishBox.textContent = text;
+                        statusText.textContent = "Translating...";
 
-    try {
-        if (video.videoWidth > 0) {
-
-            const width = video.videoWidth;
-            const height = video.videoHeight;
-
-            // Focus on the central bottom part of the TV.
-            const cropX = width * 0.05;
-            const cropY = height * 0.78;
-            const cropWidth = width * 0.90;
-            const cropHeight = height * 0.20;
-
-            canvas.width = 1000;
-            canvas.height = 230;
-
-            ctx.drawImage(
-                video,
-                cropX, cropY,
-                cropWidth, cropHeight,
-                0, 0,
-                canvas.width, canvas.height
-            );
-
-            const { data } = await worker.recognize(canvas);
-
-            let text = data.text
-                .replace(/[^a-zA-Z0-9'?!.,\s-]/g, "")
-                .replace(/\s+/g, " ")
-                .trim();
-
-            if (!running) return;
-
-            if (!validEnglish(text, data.confidence)) {
-                candidate = "";
-                candidateCount = 0;
-                statusText.textContent = "Waiting for clear subtitles...";
-            } else if (text === candidate) {
-
-                candidateCount++;
-
-                if (candidateCount >= 2 && text !== lastText) {
-                    lastText = text;
-                    statusText.textContent = "Translating subtitle...";
-
-                    const kurdish = await translate(text);
-
-                    if (running) {
-                        result.textContent = kurdish;
-                        statusText.textContent = "Live translation active";
+                        try {
+                            const translated = await translateText(text);
+                            if (running) {
+                                result.textContent = translated;
+                                statusText.textContent = "Live translation active";
+                            }
+                        } catch (e) {
+                            statusText.textContent = "Translation failed - check internet";
+                        }
                     }
+                } else if (running && statusText.textContent !== "Live translation active") {
+                    statusText.textContent = "Looking for subtitles... (move closer / adjust brightness filter)";
                 }
-
-            } else {
-                candidate = text;
-                candidateCount = 1;
-                statusText.textContent = "Checking subtitle...";
             }
+        } catch (error) {
+            statusText.textContent = "Waiting for subtitles...";
         }
 
-    } catch (error) {
-        statusText.textContent = "Checking connection...";
-    }
-
-    busy = false;
-
-    if (running) {
-        timer = setTimeout(recognizeLoop, 500);
+        await new Promise(r => setTimeout(r, 300));
     }
 }
 
-async function stopCamera() {
+async function stopCamera(keepMessage) {
     running = false;
 
-    clearTimeout(timer);
-
     if (stream) {
-        stream.getTracks().forEach(track => track.stop());
+        stream.getTracks().forEach(t => t.stop());
         stream = null;
     }
-
     if (worker) {
-        const oldWorker = worker;
+        try { await worker.terminate(); } catch (e) {}
         worker = null;
-        await oldWorker.terminate();
+    }
+    if (wakeLock) {
+        try { await wakeLock.release(); } catch (e) {}
+        wakeLock = null;
     }
 
     video.srcObject = null;
-    statusText.textContent = "Camera stopped";
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+    lastText = "";
+
+    if (keepMessage !== true) statusText.textContent = "Camera stopped";
 }
 
-document.getElementById("start").onclick = startCamera;
-document.getElementById("stop").onclick = stopCamera;
+startBtn.addEventListener("click", startCamera);
+stopBtn.addEventListener("click", () => stopCamera());
 
+document.addEventListener("visibilitychange", () => {
+    if (running && document.visibilityState === "visible") requestWakeLock();
+});
 </script>
+
 </body>
 </html>
