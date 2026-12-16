@@ -138,7 +138,7 @@ select {
 <canvas id="canvas"></canvas>
 <canvas id="debug"></canvas>
 
-<div class="english" id="english">English text will appear here</div>
+<div class="english" id="english" style="display:none"></div>
 <div class="translation" id="result">ئەمە شوێنی وەرگێڕانی کوردییە</div>
 
 <div class="row">
@@ -146,13 +146,19 @@ select {
     <button id="stop" class="stop" disabled>STOP</button>
 </div>
 
-<label>Subtitle position on screen
-    <select id="area">
-        <option value="bottom" selected>Bottom (normal GTA subtitles)</option>
-        <option value="lowerhalf">Lower half</option>
-        <option value="middle">Middle</option>
-        <option value="full">Whole screen</option>
-    </select>
+<details style="margin-top:14px;text-align:left">
+<summary style="color:#777;font-size:13px;cursor:pointer">Settings</summary>
+
+<label>Scan area - top edge: <span id="topVal">68</span>%
+    <input type="range" id="areaTop" min="0" max="95" value="68">
+</label>
+
+<label>Scan area - height: <span id="hVal">30</span>%
+    <input type="range" id="areaH" min="5" max="100" value="30">
+</label>
+
+<label>Minimum word confidence: <span id="confVal">60</span>
+    <input type="range" id="minConf" min="30" max="90" value="60">
 </label>
 
 <label>Text brightness filter: <span id="thVal">190</span>
@@ -162,12 +168,7 @@ select {
 <label class="check">
     <input type="checkbox" id="showDebug"> Show what the app reads (for testing)
 </label>
-
-<div class="small">
-    English → Kurdish Sorani<br>
-    Point the camera at the TV so the subtitles are inside the green box.<br>
-    Needs internet and HTTPS (or localhost) for the camera.
-</div>
+</details>
 
 </div>
 
@@ -182,7 +183,9 @@ const englishBox = document.getElementById("english");
 const statusText = document.getElementById("status");
 const startBtn = document.getElementById("start");
 const stopBtn = document.getElementById("stop");
-const areaSel = document.getElementById("area");
+const areaTop = document.getElementById("areaTop");
+const areaH = document.getElementById("areaH");
+const minConf = document.getElementById("minConf");
 const scanBox = document.getElementById("scanBox");
 const thSlider = document.getElementById("threshold");
 const thVal = document.getElementById("thVal");
@@ -193,22 +196,58 @@ let worker = null;
 let running = false;
 let wakeLock = null;
 let lastText = "";
+let lastSig = null;
+let frameChanged = true;
+let hasText = true;
+let translateId = 0;
 const cache = new Map();
 
 /* ---------- Scan area ---------- */
-const AREAS = {
-    bottom:    { y: 0.68, h: 0.30 },
-    lowerhalf: { y: 0.50, h: 0.50 },
-    middle:    { y: 0.30, h: 0.40 },
-    full:      { y: 0.00, h: 1.00 }
-};
+function getArea() {
+    let y = parseInt(areaTop.value, 10) / 100;
+    let h = parseInt(areaH.value, 10) / 100;
+    if (y + h > 1) h = 1 - y;
+    return { y, h: Math.max(h, 0.05) };
+}
 
 function applyArea() {
-    const a = AREAS[areaSel.value];
+    const a = getArea();
     scanBox.style.top = (a.y * 100) + "%";
     scanBox.style.height = (a.h * 100) + "%";
+    document.getElementById("topVal").textContent = areaTop.value;
+    document.getElementById("hVal").textContent = Math.round(a.h * 100);
 }
-areaSel.addEventListener("change", () => { applyArea(); lastText = ""; });
+areaTop.addEventListener("input", () => { applyArea(); lastText = ""; });
+areaH.addEventListener("input", () => { applyArea(); lastText = ""; });
+minConf.addEventListener("input", () => {
+    document.getElementById("confVal").textContent = minConf.value;
+});
+
+// Keep only confident words and the biggest text lines (subtitles are
+// larger than small UI text), drop junk fragments.
+function extractSubtitle(data) {
+    const lines = (data.lines || []).map(line => {
+        const words = (line.words || []).filter(w => {
+            const t = w.text.replace(/[^A-Za-z']/g, "");
+            if (w.confidence < parseInt(minConf.value, 10)) return false;
+            if (t.length === 0) return false;
+            if (t.length === 1 && !/^[aAiI]$/.test(t)) return false;
+            return true;
+        });
+        return {
+            text: words.map(w => w.text).join(" "),
+            count: words.length,
+            height: line.bbox ? (line.bbox.y1 - line.bbox.y0) : 0
+        };
+    }).filter(l => l.count >= 2);
+
+    if (!lines.length) return "";
+    const maxH = Math.max(...lines.map(l => l.height));
+    return lines
+        .filter(l => l.height >= maxH * 0.6)
+        .map(l => l.text)
+        .join(" ");
+}
 thSlider.addEventListener("input", () => thVal.textContent = thSlider.value);
 showDebug.addEventListener("change", () => {
     debugCanvas.style.display = showDebug.checked ? "block" : "none";
@@ -264,15 +303,15 @@ function prepareFrame() {
     const vh = video.videoHeight;
     if (!vw || !vh) return false;
 
-    const a = AREAS[areaSel.value];
+    const a = getArea();
     const sx = 0;
     const sy = Math.round(vh * a.y);
     const sw = vw;
     const sh = Math.round(vh * a.h);
 
-    const targetW = 1400;
+    const targetW = 800; // smaller image = much faster OCR
     canvas.width = targetW;
-    canvas.height = Math.max(60, Math.round(targetW * sh / sw));
+    canvas.height = Math.max(40, Math.round(targetW * sh / sw));
 
     ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 
@@ -289,6 +328,26 @@ function prepareFrame() {
         d[i + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
+
+    // Quick signature of the frame: skip OCR if nothing changed / no text
+    const sig = [];
+    let dark = 0;
+    for (let y = 0; y < canvas.height; y += 6) {
+        for (let x = 0; x < canvas.width; x += 6) {
+            const on = d[(y * canvas.width + x) * 4] === 0 ? 1 : 0;
+            sig.push(on);
+            dark += on;
+        }
+    }
+    let diff = 0;
+    if (lastSig && lastSig.length === sig.length) {
+        for (let i = 0; i < sig.length; i++) if (sig[i] !== lastSig[i]) diff++;
+    } else {
+        diff = sig.length;
+    }
+    frameChanged = diff / sig.length > 0.01;
+    hasText = dark / sig.length > 0.004;
+    lastSig = sig;
 
     if (showDebug.checked) {
         debugCanvas.width = canvas.width;
@@ -407,7 +466,7 @@ async function startCamera() {
         running = true;
         stopBtn.disabled = false;
         requestWakeLock();
-        statusText.textContent = "Camera ON - looking for subtitles";
+        statusText.textContent = "";
 
         recognizeLoop();
 
@@ -420,35 +479,31 @@ async function startCamera() {
 async function recognizeLoop() {
     while (running) {
         try {
-            if (video.readyState >= 2 && prepareFrame()) {
+            // Only run the slow OCR when the picture changed and has bright text
+            if (video.readyState >= 2 && prepareFrame() && hasText && frameChanged) {
                 const { data } = await worker.recognize(canvas);
-                const text = cleanText(data.text || "");
+                const text = cleanText(extractSubtitle(data));
 
-                if (running && looksLikeSubtitle(text, data.confidence || 0)) {
-                    if (similarity(text, lastText) < 0.8) {
-                        lastText = text;
-                        englishBox.textContent = text;
-                        statusText.textContent = "Translating...";
+                if (running && looksLikeSubtitle(text, 100) && similarity(text, lastText) < 0.8) {
+                    lastText = text;
+                    const myId = ++translateId;
 
-                        try {
-                            const translated = await translateText(text);
-                            if (running) {
-                                result.textContent = translated;
-                                statusText.textContent = "Live translation active";
-                            }
-                        } catch (e) {
-                            statusText.textContent = "Translation failed - check internet";
+                    // Translate in the background so OCR never waits for it
+                    translateText(text).then(translated => {
+                        if (running && myId === translateId) {
+                            result.textContent = translated;
+                            statusText.textContent = "";
                         }
-                    }
-                } else if (running && statusText.textContent !== "Live translation active") {
-                    statusText.textContent = "Looking for subtitles... (move closer / adjust brightness filter)";
+                    }).catch(() => {
+                        statusText.textContent = "No internet / translation failed";
+                    });
                 }
             }
         } catch (error) {
-            statusText.textContent = "Waiting for subtitles...";
+            /* ignore and keep going */
         }
 
-        await new Promise(r => setTimeout(r, 300));
+        await new Promise(r => setTimeout(r, 40));
     }
 }
 
@@ -473,7 +528,7 @@ async function stopCamera(keepMessage) {
     stopBtn.disabled = true;
     lastText = "";
 
-    if (keepMessage !== true) statusText.textContent = "Camera stopped";
+    if (keepMessage !== true) statusText.textContent = "";
 }
 
 startBtn.addEventListener("click", startCamera);
