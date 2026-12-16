@@ -157,8 +157,8 @@ select {
     <input type="range" id="areaH" min="5" max="100" value="30">
 </label>
 
-<label>Minimum word confidence: <span id="confVal">60</span>
-    <input type="range" id="minConf" min="30" max="90" value="60">
+<label>Minimum word confidence: <span id="confVal">65</span>
+    <input type="range" id="minConf" min="30" max="90" value="65">
 </label>
 
 <label>Text brightness filter: <span id="thVal">190</span>
@@ -223,6 +223,18 @@ minConf.addEventListener("input", () => {
     document.getElementById("confVal").textContent = minConf.value;
 });
 
+// Reject OCR garbage like "FontSizes", "IPs", "tial", "xqzt"
+function isRealWord(t) {
+    const w = t.replace(/'/g, "");
+    if (!w) return false;
+    if (w.length <= 2) return /^(a|i|am|an|as|at|be|by|do|go|he|if|in|is|it|me|my|no|of|oh|ok|on|or|so|to|up|us|we)$/i.test(w);
+    if (!/^([A-Z][a-z]+|[a-z]+|[A-Z]+)$/.test(w)) return false; // odd mixed case
+    if (!/[aeiouyAEIOUY]/.test(w)) return false;                // no vowel
+    if (/[^aeiouyAEIOUY]{5,}/.test(w)) return false;            // 5 consonants in a row
+    if (/(.)\1\1/.test(w)) return false;                         // same letter 3 times
+    return true;
+}
+
 // Keep only confident words and the biggest text lines (subtitles are
 // larger than small UI text), drop junk fragments.
 function extractSubtitle(data) {
@@ -232,7 +244,7 @@ function extractSubtitle(data) {
             if (w.confidence < parseInt(minConf.value, 10)) return false;
             if (t.length === 0) return false;
             if (t.length === 1 && !/^[aAiI]$/.test(t)) return false;
-            return true;
+            return isRealWord(t);
         });
         return {
             text: words.map(w => w.text).join(" "),
@@ -476,27 +488,58 @@ async function startCamera() {
     }
 }
 
+let pendingText = "";
+let pendingCount = 0;
+
+// Translate the WHOLE sentence at once, show Kurdish only (no English leftovers)
+function showTranslation(text) {
+    if (!text || similarity(text, lastText) >= 0.8) return;
+    lastText = text;
+    const myId = ++translateId;
+
+    translateText(text).then(translated => {
+        if (!running || myId !== translateId) return;
+        const kurdish = translated
+            .replace(/[A-Za-z]+/g, " ")   // remove any English words left over
+            .replace(/\s+/g, " ")
+            .trim();
+        if (/[\u0600-\u06FF]/.test(kurdish)) {
+            result.textContent = kurdish;
+            statusText.textContent = "";
+        }
+    }).catch(() => {
+        statusText.textContent = "No internet / translation failed";
+    });
+}
+
 async function recognizeLoop() {
     while (running) {
         try {
             // Only run the slow OCR when the picture changed and has bright text
-            if (video.readyState >= 2 && prepareFrame() && hasText && frameChanged) {
-                const { data } = await worker.recognize(canvas);
-                const text = cleanText(extractSubtitle(data));
+            if (video.readyState >= 2 && prepareFrame()) {
+                if (!hasText) {
+                    // no bright text on screen -> forget the pending sentence
+                    pendingText = ""; pendingCount = 0;
+                } else if (!frameChanged && pendingCount === 1) {
+                    // picture is steady for another pass: same sentence confirmed
+                    pendingCount = 2;
+                    showTranslation(pendingText);
+                } else if (frameChanged) {
+                    const { data } = await worker.recognize(canvas);
+                    const text = cleanText(extractSubtitle(data));
 
-                if (running && looksLikeSubtitle(text, 100) && similarity(text, lastText) < 0.8) {
-                    lastText = text;
-                    const myId = ++translateId;
-
-                    // Translate in the background so OCR never waits for it
-                    translateText(text).then(translated => {
-                        if (running && myId === translateId) {
-                            result.textContent = translated;
-                            statusText.textContent = "";
+                    if (running && looksLikeSubtitle(text, 100)) {
+                        if (similarity(text, pendingText) >= 0.85) {
+                            pendingCount++;
+                        } else {
+                            pendingText = text;
+                            pendingCount = 1;
                         }
-                    }).catch(() => {
-                        statusText.textContent = "No internet / translation failed";
-                    });
+                        // same sentence read twice in a row (about 1 second) = real subtitle
+                        if (pendingCount >= 2) showTranslation(pendingText);
+                    } else {
+                        pendingText = ""; pendingCount = 0;
+                    }
                 }
             }
         } catch (error) {
@@ -527,6 +570,8 @@ async function stopCamera(keepMessage) {
     startBtn.disabled = false;
     stopBtn.disabled = true;
     lastText = "";
+    pendingText = "";
+    pendingCount = 0;
 
     if (keepMessage !== true) statusText.textContent = "";
 }
